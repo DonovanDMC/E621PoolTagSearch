@@ -26,7 +26,6 @@ export default {
                 ],
                 "run-at":  RunAt.DocumentBody,
                 "connect": [
-                    "pools.e621.ws",
                     "e621-pools.furry.cool"
                 ],
                 "grant": [

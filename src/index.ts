@@ -1,7 +1,6 @@
 import type { CurrentUser, ErrorResponse, Pool, PoolResponse } from "./types";
 
 const baseURL = "https://e621-pools.furry.cool/json";
-// const baseURL ="https://pools.e621.ws/json";
 // const baseURL = "http://websites4.containers.local:3000/json";
 document.addEventListener("DOMContentLoaded", async() => {
     if (window.location.pathname !== "/pools") {
@@ -18,83 +17,62 @@ document.addEventListener("DOMContentLoaded", async() => {
     }
 });
 
+const chevronLeft = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>";
+const chevronRight = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m9 18 6-6-6-6\"/></svg>";
+
 function reinitPagination(pages: number) {
-    $("div.paginator").remove();
-    const $table = $("table.striped");
+    $("nav.pagination").remove();
     const query = getQuery(getSearchForm());
     const page = Number(query.get("page") || getPage());
-    const div = $("<div class=\"paginator\"></div>");
-    const menu = $("<menu></menu>");
-    const arrowLeft = $("<li class=\"arrow\"><span><i class=\"fa-solid fa-chevron-left\"></i></span></li>");
-    const arrowLeftActive = $(`<li class="arrow"><a href="#" data-page-id="${page - 1}"><i class="fa-solid fa-chevron-left"></i></span></li>`);
-    const arrowRight = $("<li class=\"arrow\"><span><i class=\"fa-solid fa-chevron-right\"></i></span></li>");
-    const arrowRightActive = $(`<li class="arrow"><a href="#" data-page-id="${page + 1}"><i class="fa-solid fa-chevron-right"></i></span></li>`);
-    if (pages === 0) {
-        arrowLeft.appendTo(menu);
-        arrowRight.appendTo(menu);
-        menu.appendTo(div);
-        div.insertAfter($table);
-        return;
+    const nav = $("<nav class=\"pagination numbered\" aria-label=\"Pagination\"></nav>");
+
+    const pageLink = (p: number, extraClass = "") => {
+        query.set("page", String(p));
+        return $(`<a class="page ${extraClass}"></a>`).attr({ "href": `?${query.toString()}`, "data-page-id": p }).text(p);
+    };
+
+    if (page > 1 && pages > 0) {
+        query.set("page", String(page - 1));
+        nav.append($(`<a class="prev" id="paginator-prev" aria-label="Previous Page">${chevronLeft}<span>Prev</span></a>`).attr({ "href": `?${query.toString()}`, "data-page-id": page - 1 }));
+    } else {
+        nav.append(`<span class="prev" id="paginator-prev">${chevronLeft}<span>Prev</span></span>`);
+    }
+    nav.append("<div class=\"break\"></div>");
+
+    if (pages > 0) {
+        if (page > 5) {
+            nav.append(pageLink(1, "first"), "<span class=\"page spacer\">…</span>");
+        }
+        for (let i = Math.max(1, page - 4); i < page; i++) {
+            nav.append(pageLink(i));
+        }
+        nav.append($("<span class=\"page current\" aria-current=\"page\"></span>").text(page));
+        for (let i = page + 1; i <= Math.min(pages, page + 4); i++) {
+            nav.append(pageLink(i));
+        }
+        if (page + 4 < pages) {
+            if (page + 5 < pages) {
+                nav.append("<span class=\"page spacer\">…</span>");
+            }
+            nav.append(pageLink(pages, "last"));
+        }
     }
 
-    const parts: Array<JQuery<HTMLElement>> = [];
-    if (page > 1 && pages > 1) {
-        parts.push(arrowLeftActive);
+    if (page < pages) {
+        query.set("page", String(page + 1));
+        nav.append($(`<a class="next" id="paginator-next" aria-label="Next Page"><span>Next</span>${chevronRight}</a>`).attr({ "href": `?${query.toString()}`, "data-page-id": page + 1 }));
     } else {
-        parts.push(arrowLeft);
+        nav.append(`<span class="next" id="paginator-next"><span>Next</span>${chevronRight}</span>`);
     }
 
-    if (page === 1) {
-        parts.push(arrowLeft);
-    } else {
-        parts.push(arrowLeftActive);
-    }
-    if (pages > 1) {
-        if (page > 6) {
-            query.set("page", "1");
-            parts.push($("<li><a href=\"#\" class=\"numbered-page\" data-page-id=\"1\">1</a></li>"), $("<li class=\"more\"><i class=\"fa-solid fa-ellipsis\"></i></li>"));
-        }
-        for (let i = page - 4; i < page; i++) {
-            if (i >= 1) {
-                query.set("page", String(i));
-                parts.push($(`<li><a href="#" class="numbered-page" data-page-id="${i}">${i}</a></li>`));
-            }
-        }
-    }
-    parts.push($(`<li class="current-page"><span>${page}</span></li>`));
-    if (pages > 1) {
-        for (let i = page + 1; i < page + 5; i++) {
-            if (i <= pages) {
-                query.set("page", String(i));
-                parts.push($(`<li><a href="#" class="numbered-page" data-page-id="${i}">${i}</a></li>`));
-            }
-        }
-        if (page + 5 < pages) {
-            parts.push($("<li class=\"more\"><i class=\"fa-solid fa-ellipsis\"></i></li>"));
-        }
-        if (page < pages) {
-            query.set("page", String(pages));
-            parts.push($(`<li><a href="#" class="numbered-page" data-page-id="${pages}">${pages}</a></li>`));
-        }
-    }
-    if (page === pages) {
-        parts.push(arrowRight);
-    } else {
-        parts.push(arrowRightActive);
-    }
-    for (const part of parts) {
-        part.appendTo(menu);
-    }
-    menu.appendTo(div);
-    div.on("click", "a.numbered-page, li.arrow a", async event => {
+    nav.on("click", "a[data-page-id]", async event => {
         event.preventDefault();
-        const $target = $(event.currentTarget);
-        const newPage = Number($target.attr("data-page-id"));
+        const newPage = Number($(event.currentTarget).attr("data-page-id"));
         if (!isNaN(newPage)) {
             await setPage(newPage);
         }
     });
-    div.insertAfter($table);
+    nav.insertAfter($("div.pool-list"));
 }
 
 function getSearchForm() {
@@ -105,50 +83,50 @@ function getTags() {
     return getSearchForm().find("input[name='search[tags]']").val() as string | undefined;
 }
 
+function listMessage(message: string) {
+    return $("<li class=\"index-list-item\"><div class=\"pl-name\"></div></li>").find("div").text(message).end();
+}
+
 async function reinitSearch() {
     const tags = getTags();
     if (!tags) {
         return;
     }
 
-    const $tbody = $("table.striped tbody");
-    $tbody.find("tr").remove();
-    $tbody.append("<tr><td></td><td>Loading...</td><td></td></tr>");
+    const $list = $("div.pool-list ul.index-list-items");
+    $list.empty().append(listMessage("Loading..."));
 
     const perPage = await getCurrentUserPerPage();
     const pools = await search(getSearchForm());
-    $tbody.find("tr").remove();
+    $list.empty();
     for (const p of pools.pools) {
-        const tr = makeSearchEntry(p, perPage);
-        tr.appendTo($tbody);
+        makeSearchEntry(p, perPage).appendTo($list);
     }
     if (pools.pools.length === 0) {
-        $tbody.append("<tr><td></td><td>No Results Found</td><td></td></tr>");
+        $list.append(listMessage("No Results Found"));
     }
     reinitPagination(Math.ceil(pools.total / perPage));
 }
 
+function formatDate(date: string) {
+    const d = new Date(date);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// mirrors the markup of e621's own pool list, built with text()/attr() so names can't inject html
 function makeSearchEntry(pool: Pool, perPage: number) {
     const pages = Math.ceil(pool.post_ids.length / perPage);
-    const prettyName = pool.name.replaceAll("_", " ");
-    const tr = $(`<tr id="pool-${pool.id}" class="pool-category-${pool.category}"></tr>`);
-    const empty = $("<td></td>");
-    let link: JQuery<HTMLElement>;
-    if (pages === 1) {
-        link = $(`<td><a href="/pools/${pool.id}">${prettyName}</a></td>`);
-    } else {
-        const link1 = $(`<a href="/pools/${pool.id}">${prettyName}</a>`);
-        const link2 = $(`<a href="/pools/${pool.id}?page=${pages}" class="last-page">page ${pages}</a>`);
-        link = $("<td></td>");
-        link1.appendTo(link);
-        link.append(" ");
-        link2.appendTo(link);
+    const li = $("<li class=\"index-list-item pool-list-item\"></li>").attr("id", `pool-${pool.id}`).addClass(`pool-category-${pool.category}`);
+    const id = $("<div class=\"pl-id index-list-muted index-list-number\"><span class=\"index-list-label\">#</span></div>").append(String(pool.id));
+    const name = $("<div class=\"pl-name\"></div>").append($("<a></a>").attr("href", `/pools/${pool.id}`).text(pool.name.replaceAll("_", " ")));
+    if (pages > 1) {
+        name.append(" ", $("<a class=\"last-page\"></a>").attr("href", `/pools/${pool.id}?page=${pages}`).text(`page ${pages}`));
     }
-    const postCount = $(`<td>${pool.post_ids.length}</td>`);
-    empty.appendTo(tr);
-    link.appendTo(tr);
-    postCount.appendTo(tr);
-    return tr;
+    const posts = $("<div class=\"pl-posts index-list-number\"><span class=\"index-list-label\"> posts</span></div>").prepend(String(pool.post_ids.length));
+    const updated = $("<div class=\"pl-updated index-list-muted index-list-number\"><span class=\"index-list-label\">Updated </span></div>")
+        .append($("<time></time>").attr({ datetime: pool.updated_at, title: pool.updated_at }).text(formatDate(pool.updated_at)));
+    return li.append(id, name, posts, updated);
 }
 
 async function getCurrentUser() {
@@ -200,6 +178,7 @@ function initFormListener($form: JQuery<HTMLElement>) {
         }
         event.preventDefault();
 
+        $target.find("input[name='page']").val(1);
         await reinitSearch();
     });
 }

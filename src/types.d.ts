@@ -1,5 +1,9 @@
 export interface Pool {
     category: "series" | "collection";
+    // only with cover=1, null until the api has fetched it
+    cover_post?: CoverPost | null;
+    // the first post, e621 has no cover setting
+    cover_post_id: number | null;
     created_at: string;
     creator_id: number;
     description: string;
@@ -9,6 +13,27 @@ export interface Pool {
     post_ids: Array<number>;
     tag_string: string;
     updated_at: string;
+}
+
+// a post as e621.stream sends it, only what the gallery uses
+export interface CoverPost {
+    created_at: string;
+    files: {
+        meta: { duration: number | null; ext: string; md5: string; size: number; };
+        original: { height: number; url: string | null; width: number; };
+        preview?: { height: number; jpg: string | null; webp: string | null; width: number; };
+        sample?: { height: number; jpg: string | null; webp: string | null; width: number; };
+    };
+    flags: { deleted: boolean; flagged: boolean; pending: boolean; };
+    has?: { active_children: boolean; };
+    id: number;
+    pools: Array<number>;
+    rating: "s" | "q" | "e";
+    relationships?: { parent_id: number | null; };
+    stats: { comment_count: number; fav_count: number; score: { total: number; }; };
+    tags: Array<string> | Record<string, Array<string>>;
+    uploader_id: number | null;
+    uploader_name?: string;
 }
 
 export interface PoolResponse {

@@ -3,7 +3,7 @@ import type { CurrentUser, ErrorResponse, Pool, PoolResponse } from "./types";
 const baseURL = "https://e621-pools.furry.cool/json";
 // const baseURL = "http://websites4.containers.local:3000/json";
 document.addEventListener("DOMContentLoaded", async() => {
-    if (window.location.pathname !== "/pools") {
+    if (window.location.pathname !== "/pools" && !isGallery()) {
         return;
     }
 
@@ -72,11 +72,15 @@ function reinitPagination(pages: number) {
             await setPage(newPage);
         }
     });
-    nav.insertAfter($("div.pool-list"));
+    nav.insertAfter(isGallery() ? $("section.posts-container") : $("div.pool-list"));
+}
+
+function isGallery() {
+    return window.location.pathname === "/pools/gallery";
 }
 
 function getSearchForm() {
-    return $("form.simple_form.inline-form[action='/pools']");
+    return $(`form.simple_form.inline-form[action='${isGallery() ? "/pools/gallery" : "/pools"}']`);
 }
 
 function getTags() {
@@ -84,6 +88,9 @@ function getTags() {
 }
 
 function listMessage(message: string) {
+    if (isGallery()) {
+        return $("<p></p>").text(message);
+    }
     return $("<li class=\"index-list-item\"><div class=\"pl-name\"></div></li>").find("div").text(message).end();
 }
 
@@ -93,14 +100,14 @@ async function reinitSearch() {
         return;
     }
 
-    const $list = $("div.pool-list ul.index-list-items");
+    const $list = isGallery() ? $("section.posts-container") : $("div.pool-list ul.index-list-items");
     $list.empty().append(listMessage("Loading..."));
 
     const perPage = await getCurrentUserPerPage();
     const pools = await search(getSearchForm());
     $list.empty();
     for (const p of pools.pools) {
-        makeSearchEntry(p, perPage).appendTo($list);
+        (isGallery() ? makeGalleryEntry(p) : makeSearchEntry(p, perPage)).appendTo($list);
     }
     if (pools.pools.length === 0) {
         $list.append(listMessage("No Results Found"));
@@ -108,9 +115,12 @@ async function reinitSearch() {
     reinitPagination(Math.ceil(pools.total / perPage));
 }
 
+function pad(n: number) {
+    return String(n).padStart(2, "0");
+}
+
 function formatDate(date: string) {
     const d = new Date(date);
-    const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
@@ -127,6 +137,80 @@ function makeSearchEntry(pool: Pool, perPage: number) {
     const updated = $("<div class=\"pl-updated index-list-muted index-list-number\"><span class=\"index-list-label\">Updated </span></div>")
         .append($("<time></time>").attr({ datetime: pool.updated_at, title: pool.updated_at }).text(formatDate(pool.updated_at)));
     return li.append(id, name, posts, updated);
+}
+
+function previewURL(md5: string, ext: "jpg" | "webp") {
+    return `https://static1.e621.net/data/preview/${md5.slice(0, 2)}/${md5.slice(2, 4)}/${md5}.${ext}`;
+}
+
+// mirrors e621's gallery thumbnails, so its PostCache picks them up for the blacklist and hover text
+function makeGalleryEntry(pool: Pool) {
+    const name = pool.name.replaceAll("_", " ");
+    const link = $("<a class=\"thm-link\"></a>").attr("href", `/pools/${pool.id}`);
+    const extra = $("<div class=\"thm-extra\"></div>").append($("<a class=\"pool-link\"></a>").attr("href", `/pools/${pool.id}`).text(name));
+    const post = pool.cover_post;
+    // not fetched yet, or an empty pool
+    if (!post) {
+        return $("<article class=\"thumbnail no-stats\"></article>").append(link.text(name), extra);
+    }
+
+    // the stream sends tags by category, the api as one list
+    const tags = (Array.isArray(post.tags) ? post.tags : Object.values(post.tags).flat()).join(" ");
+    const { meta, original, preview, sample } = post.files;
+    const flags = (["pending", "flagged", "deleted"] as const).filter(f => post.flags[f]);
+    const visible = !post.flags.deleted;
+    const previewJPG = visible ? preview?.jpg ?? previewURL(meta.md5, "jpg") : "";
+    const previewWebP = visible ? preview?.webp ?? previewURL(meta.md5, "webp") : "";
+
+    const article = $("<article class=\"thumbnail blacklistable no-stats\"></article>")
+        .addClass(flags)
+        .toggleClass("has-parent", Boolean(post.relationships?.parent_id))
+        .toggleClass("has-children", Boolean(post.has?.active_children))
+        .addClass(`rating-${({ s: "safe", q: "questionable", e: "explicit" })[post.rating]}`)
+        .attr({
+            "data-id":             post.id,
+            "data-flags":          flags.join(" "),
+            "data-tags":           tags,
+            "data-rating":         post.rating,
+            "data-file-ext":       meta.ext,
+            "data-width":          original.width,
+            "data-height":         original.height,
+            "data-size":           meta.size,
+            "data-created-at":     JSON.stringify(post.created_at),
+            "data-uploader":       post.uploader_name ?? "",
+            "data-uploader-id":    post.uploader_id ?? "",
+            "data-score":          post.stats.score.total,
+            "data-fav-count":      post.stats.fav_count,
+            "data-is-favorited":   "false",
+            "data-vote":           "0",
+            "data-comment-count":  post.stats.comment_count,
+            "data-pools":          post.pools.join(" "),
+            "data-md5":            meta.md5,
+            "data-preview-url":    previewJPG,
+            "data-preview-webp":   previewWebP,
+            "data-sample-url":     visible ? sample?.jpg ?? original.url ?? "" : "",
+            "data-file-url":       visible ? original.url ?? "" : "",
+            "data-preview-width":  preview?.width ?? "",
+            "data-preview-height": preview?.height ?? ""
+        });
+    if (meta.duration) {
+        article.attr("data-duration", meta.duration);
+    }
+
+    link.attr({
+        "data-hover-text": `Rating: ${post.rating}\nID: ${post.id}\nDate: ${post.created_at}\nStatus: ${flags[0] ?? "active"}\nScore: ${post.stats.score.total}\n\n${tags}`,
+        "data-file-ext":   meta.ext
+    });
+    if (visible) {
+        link.append($("<picture></picture>").append(
+            $("<source type=\"image/webp\">").attr("srcset", previewWebP),
+            $("<source type=\"image/jpeg\">").attr("srcset", previewJPG),
+            $("<img>").attr({ src: previewJPG, alt: `post #${post.id}` })
+        ));
+    } else {
+        link.text(name);
+    }
+    return article.append(link, extra);
 }
 
 async function getCurrentUser() {
@@ -197,9 +281,13 @@ function getQuery($form: JQuery<HTMLElement>) {
 async function search($form: JQuery<HTMLElement>) {
     const q = getQuery($form);
     q.set("limit", String(await getCurrentUserPerPage()));
+    const request = new URLSearchParams(q);
+    if (isGallery()) {
+        request.set("cover", "1");
+    }
     const r = await GM.xmlHttpRequest({
         method: "GET",
-        url:    `${baseURL}?${q.toString()}`
+        url:    `${baseURL}?${request.toString()}`
     });
     if (r.status !== 200) {
         const json = JSON.parse(r.responseText) as ErrorResponse;

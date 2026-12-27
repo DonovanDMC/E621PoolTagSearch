@@ -2,7 +2,13 @@ import type { CurrentUser, ErrorResponse, Pool, PoolResponse } from "./types";
 
 const baseURL = "https://e621-pools.furry.cool/json";
 // const baseURL = "http://websites4.containers.local:3000/json";
-document.addEventListener("DOMContentLoaded", async() => {
+let started = false;
+async function init() {
+    if (started) {
+        return;
+    }
+    started = true;
+
     if (window.location.pathname !== "/pools" && !isGallery()) {
         return;
     }
@@ -15,10 +21,18 @@ document.addEventListener("DOMContentLoaded", async() => {
         reinitPagination(0);
         await reinitSearch();
     }
-});
+}
 
 const chevronLeft = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>";
 const chevronRight = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m9 18 6-6-6-6\"/></svg>";
+
+// the script can be injected after DOMContentLoaded, load covers that
+if (document.readyState === "complete") {
+    await init();
+} else {
+    document.addEventListener("DOMContentLoaded", init);
+    window.addEventListener("load", init);
+}
 
 function reinitPagination(pages: number) {
     $("nav.pagination").remove();
